@@ -1,6 +1,6 @@
 # SPEC 02 — Plantilla, departamento y avatar desde SQL Server
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 01
 > **Fecha:** 2026-12-02
 > **Objetivo:** Completar el tablero de SPEC 01 con la plantilla en ALTA de `Lito.dbo.Personal` para agregar el departamento, el selector de departamentos, el contador `SIN REGISTRO`, la etiqueta de fuente y la foto real del colaborador.

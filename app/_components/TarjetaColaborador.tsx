@@ -1,6 +1,9 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   NOMBRES_DIAS,
+  SIN_DEPARTAMENTO,
   formatoHoras,
   semaforoDia,
   semaforoSemana,
@@ -25,28 +28,75 @@ function Insignia({ color, children }: { color: Semaforo; children: ReactNode })
 
 const GUION = <span className="text-slate-600">—</span>;
 
+const CIRCULO = "flex h-12 w-12 shrink-0 items-center justify-center rounded-full";
+
+/** Foto desde /api/foto/{personal}. Sin número de personal o si la imagen falla, muestra las iniciales. */
+function Avatar({ personal, iniciales }: { personal: string | null; iniciales: string }) {
+  const [fallo, setFallo] = useState(false);
+  const ref = useRef<HTMLImageElement>(null);
+
+  // Si la imagen falló antes de la hidratación, onError ya no se dispara: se revisa al montar.
+  useEffect(() => {
+    const img = ref.current;
+    if (img?.complete && img.naturalWidth === 0) setFallo(true);
+  }, []);
+
+  if (!personal || fallo) {
+    return (
+      <div aria-hidden="true" className={`${CIRCULO} bg-slate-600 font-semibold text-slate-100`}>
+        {iniciales}
+      </div>
+    );
+  }
+
+  return (
+    // Sin next/image: el optimizador no aporta nada en un círculo de 48px (ver SPEC 02).
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={ref}
+      src={`/api/foto/${encodeURIComponent(personal)}`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFallo(true)}
+      className={`${CIRCULO} bg-slate-600 object-cover`}
+    />
+  );
+}
+
 type Props = {
   colaborador: Colaborador;
   diaSeleccionado: DiaSemana;
+  /** false en modo degradado: el subtítulo vuelve a ser solo el RFC, como en SPEC 01. */
+  plantillaDisponible: boolean;
 };
 
-export default function TarjetaColaborador({ colaborador: c, diaSeleccionado }: Props) {
+export default function TarjetaColaborador({ colaborador: c, diaSeleccionado, plantillaDisponible }: Props) {
   const total = totalSemana(c);
+  const subtitulo = !plantillaDisponible
+    ? c.rfc
+    : c.personal
+      ? `${c.departamento ?? SIN_DEPARTAMENTO} · ${c.personal}`
+      : `${SIN_DEPARTAMENTO} · ${c.rfc}`;
 
   return (
     <article className="flex flex-col rounded-2xl border border-slate-700/60 bg-slate-800/40 p-4">
       <header className="mb-4 flex items-center gap-3">
-        <div
-          aria-hidden="true"
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-600 font-semibold text-slate-100"
-        >
-          {c.iniciales}
-        </div>
-        <div className="min-w-0">
+        <Avatar key={c.personal ?? c.id} personal={c.personal} iniciales={c.iniciales} />
+        <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold tracking-wide text-slate-100" title={c.nombreCompleto}>
             {c.nombreCompleto}
           </h2>
-          <p className="truncate text-sm tracking-wide text-slate-400">{c.rfc}</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-sm tracking-wide text-slate-400" title={subtitulo}>
+              {subtitulo}
+            </p>
+            {c.fuente && (
+              <span className="shrink-0 rounded border border-slate-600 px-1.5 py-px text-[11px] text-slate-300">
+                {c.fuente}
+              </span>
+            )}
+          </div>
         </div>
       </header>
 

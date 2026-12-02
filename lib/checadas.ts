@@ -2,6 +2,7 @@
 // No importa nada del servidor: también lo usa el cliente.
 
 import type { RegistroAsistencia } from "./ctrlit";
+import type { FilaPersonal } from "./personal";
 
 export type DiaSemana = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = lunes
 
@@ -13,21 +14,28 @@ export type Checada = {
 };
 
 export type Colaborador = {
-  id: number; // trab_id
+  id: string; // RFC normalizado: la única clave común a CtrlIT y Personal
   nombreCompleto: string; // "NOMBRE APELLIDO_PATERNO APELLIDO_MATERNO"
   rfc: string;
   iniciales: string; // "CN"
-  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo
+  personal: string | null; // número de personal ("0279"); null si no hay cruce
+  departamento: string | null; // "VENTAS"; null si no hay cruce o falló la BD
+  fuente: string | null; // "Aplica HE" | "H Flex" | null
+  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo; todas null si no checó en la semana
 };
 
 export type DatosSemana = {
   semana: string; // "2026-W49"
   lunes: string; // "2026-11-30" (ISO)
   consultadoEn: string; // ISO del momento de la consulta
+  plantillaDisponible: boolean; // false cuando falló SQL Server (modo degradado)
   colaboradores: Colaborador[];
 };
 
-export type Filtro = "todos" | "completos" | "sinSalida";
+export type Filtro = "todos" | "completos" | "sinSalida" | "sinRegistro";
+
+/** Etiqueta para quien no tiene departamento. En el modelo se guarda `null`. */
+export const SIN_DEPARTAMENTO = "SIN DEPARTAMENTO";
 
 export const META_DIARIA_MIN = 570; // 9.5h
 export const TOPE_GRAFICA_MIN = 720; // 12h
@@ -68,18 +76,50 @@ export function normalizarTexto(texto: string): string {
 
 type Acumulado = { entrada: HoraPared; salida: HoraPared | null };
 
+/** Clave de cruce entre CtrlIT y Personal. */
+function claveRfc(rfc: string | null | undefined): string {
+  return limpiar(rfc).toUpperCase();
+}
+
+function convertirDia(d: Acumulado | null): Checada | null {
+  if (!d) return null;
+  const salidaValida = d.salida && d.salida.ms > d.entrada.ms ? d.salida : null;
+  return {
+    entrada: d.entrada.hora,
+    salida: salidaValida?.hora ?? null,
+    salidaDiaSiguiente: !!salidaValida && salidaValida.fecha > d.entrada.fecha,
+    minutos: salidaValida ? Math.round((salidaValida.ms - d.entrada.ms) / 60000) : null,
+  };
+}
+
+/** Iniciales a partir del nombre completo de Personal ("NOMBRE(S) PATERNO MATERNO"): primer nombre + paterno. */
+function inicialesDeNombreCompleto(nombreCompleto: string): string {
+  const partes = nombreCompleto.split(" ").filter(Boolean);
+  const paterno = partes.length >= 3 ? partes[partes.length - 2] : partes[1];
+  return `${partes[0]?.charAt(0) ?? ""}${paterno?.charAt(0) ?? ""}`.toUpperCase() || "?";
+}
+
 /**
- * Agrupa los registros crudos por colaborador y día de la semana que empieza en `lunes`.
+ * Agrupa los registros crudos por colaborador (RFC) y día de la semana que empieza en `lunes`,
+ * y los une con la plantilla de Personal.
  *
  * - El día se toma de la fecha de `entrada_format`; un turno nocturno queda en el día
  *   de entrada y su salida se marca con `salidaDiaSiguiente`.
  * - Si un colaborador tiene dos registros el mismo día, se toma la entrada más temprana
  *   y la salida más tardía.
  * - Registros fuera de la semana o sin entrada válida se ignoran.
+ * - Con `plantilla`: el universo es ALTA ∪ quien checó. Quien está en ALTA sin checadas
+ *   aparece con sus 7 días en `null`. Con cruce, nombre, número de personal, departamento
+ *   y fuente salen de Personal.
+ * - Con `plantilla = null` (modo degradado): solo quien checó, con los datos de CtrlIT.
  * - El resultado va ordenado alfabéticamente por nombre completo.
  */
-export function agruparPorColaborador(registros: RegistroAsistencia[], lunes: string): Colaborador[] {
-  const porId = new Map<number, { base: RegistroAsistencia; dias: (Acumulado | null)[] }>();
+export function agruparPorColaborador(
+  registros: RegistroAsistencia[],
+  lunes: string,
+  plantilla: FilaPersonal[] | null,
+): Colaborador[] {
+  const porRfc = new Map<string, { base: RegistroAsistencia; dias: (Acumulado | null)[] }>();
 
   for (const r of registros) {
     const entrada = parseHoraPared(r.entrada_format);
@@ -87,11 +127,13 @@ export function agruparPorColaborador(registros: RegistroAsistencia[], lunes: st
     const dia = diasEntre(lunes, entrada.fecha);
     if (dia < 0 || dia > 6) continue;
 
+    // Sin RFC se agrupa por trab_id para no perder el registro.
+    const clave = claveRfc(r.rut_trabajador) || `trab:${r.trab_id}`;
     const salida = parseHoraPared(r.salida_format);
-    let item = porId.get(r.trab_id);
+    let item = porRfc.get(clave);
     if (!item) {
       item = { base: r, dias: Array(7).fill(null) };
-      porId.set(r.trab_id, item);
+      porRfc.set(clave, item);
     }
 
     const previo = item.dias[dia];
@@ -104,27 +146,39 @@ export function agruparPorColaborador(registros: RegistroAsistencia[], lunes: st
   }
 
   const colaboradores: Colaborador[] = [];
-  for (const [id, { base, dias }] of porId) {
+
+  // Quien checó en la semana (con o sin cruce en Personal).
+  const filaPorRfc = new Map((plantilla ?? []).map((f) => [f.rfc, f]));
+  for (const [clave, { base, dias }] of porRfc) {
     const nombre = limpiar(base.nombre);
     const paterno = limpiar(base.apellido_paterno);
-    const nombreCompleto = limpiar(`${nombre} ${paterno} ${limpiar(base.apellido_materno)}`).toUpperCase();
-    const iniciales = `${nombre.charAt(0)}${paterno.charAt(0)}`.toUpperCase() || "?";
+    const fila = filaPorRfc.get(clave);
+    const nombreCtrlit = limpiar(`${nombre} ${paterno} ${limpiar(base.apellido_materno)}`).toUpperCase();
 
     colaboradores.push({
-      id,
-      nombreCompleto,
-      rfc: limpiar(base.rut_trabajador).toUpperCase(),
-      iniciales,
-      dias: dias.map((d) => {
-        if (!d) return null;
-        const salidaValida = d.salida && d.salida.ms > d.entrada.ms ? d.salida : null;
-        return {
-          entrada: d.entrada.hora,
-          salida: salidaValida?.hora ?? null,
-          salidaDiaSiguiente: !!salidaValida && salidaValida.fecha > d.entrada.fecha,
-          minutos: salidaValida ? Math.round((salidaValida.ms - d.entrada.ms) / 60000) : null,
-        };
-      }),
+      id: clave,
+      nombreCompleto: fila?.nombre || nombreCtrlit,
+      rfc: claveRfc(base.rut_trabajador),
+      iniciales: `${nombre.charAt(0)}${paterno.charAt(0)}`.toUpperCase() || "?",
+      personal: fila?.personal || null,
+      departamento: fila?.departamento || null,
+      fuente: fila?.fuente ?? null,
+      dias: dias.map(convertirDia),
+    });
+  }
+
+  // Quien está en ALTA sin checadas en la semana.
+  for (const fila of plantilla ?? []) {
+    if (porRfc.has(fila.rfc)) continue;
+    colaboradores.push({
+      id: fila.rfc,
+      nombreCompleto: fila.nombre,
+      rfc: fila.rfc,
+      iniciales: inicialesDeNombreCompleto(fila.nombre),
+      personal: fila.personal || null,
+      departamento: fila.departamento || null,
+      fuente: fila.fuente,
+      dias: Array(7).fill(null),
     });
   }
 
@@ -142,26 +196,68 @@ function cumpleFiltro(c: Colaborador, dia: DiaSemana, filtro: Filtro): boolean {
       return !!checada && checada.salida !== null;
     case "sinSalida":
       return !!checada && checada.salida === null;
+    case "sinRegistro":
+      return checada === null;
   }
 }
 
-/** Conteos de los 3 filtros. `todos` no depende del día; los otros dos sí. */
-export function contar(colaboradores: Colaborador[], dia: DiaSemana): Record<Filtro, number> {
+/**
+ * `null` = todos los departamentos; `SIN_DEPARTAMENTO` = quien tiene `departamento === null`.
+ */
+function cumpleDepartamento(c: Colaborador, departamento: string | null): boolean {
+  if (departamento === null) return true;
+  if (departamento === SIN_DEPARTAMENTO) return c.departamento === null;
+  return c.departamento === departamento;
+}
+
+/** Conteos de los 4 filtros dentro del departamento. `todos` no depende del día; los otros sí. */
+export function contar(
+  colaboradores: Colaborador[],
+  dia: DiaSemana,
+  departamento: string | null,
+): Record<Filtro, number> {
+  const delDepartamento = colaboradores.filter((c) => cumpleDepartamento(c, departamento));
   return {
-    todos: colaboradores.length,
-    completos: colaboradores.filter((c) => cumpleFiltro(c, dia, "completos")).length,
-    sinSalida: colaboradores.filter((c) => cumpleFiltro(c, dia, "sinSalida")).length,
+    todos: delDepartamento.length,
+    completos: delDepartamento.filter((c) => cumpleFiltro(c, dia, "completos")).length,
+    sinSalida: delDepartamento.filter((c) => cumpleFiltro(c, dia, "sinSalida")).length,
+    sinRegistro: delDepartamento.filter((c) => cumpleFiltro(c, dia, "sinRegistro")).length,
   };
 }
 
-/** Aplica el filtro del día y la búsqueda por nombre o RFC (sin mayúsculas ni acentos). */
-export function filtrar(colaboradores: Colaborador[], dia: DiaSemana, filtro: Filtro, texto: string): Colaborador[] {
+/**
+ * Aplica el departamento, el filtro del día y la búsqueda por nombre, RFC o número de personal
+ * (sin mayúsculas ni acentos).
+ */
+export function filtrar(
+  colaboradores: Colaborador[],
+  dia: DiaSemana,
+  filtro: Filtro,
+  texto: string,
+  departamento: string | null,
+): Colaborador[] {
   const q = normalizarTexto(texto.trim());
   return colaboradores.filter(
     (c) =>
+      cumpleDepartamento(c, departamento) &&
       cumpleFiltro(c, dia, filtro) &&
-      (!q || normalizarTexto(c.nombreCompleto).includes(q) || normalizarTexto(c.rfc).includes(q)),
+      (!q ||
+        normalizarTexto(c.nombreCompleto).includes(q) ||
+        normalizarTexto(c.rfc).includes(q) ||
+        (c.personal !== null && c.personal.includes(q))),
   );
+}
+
+/** Departamentos presentes, ordenados; `SIN_DEPARTAMENTO` al final solo si alguien no tiene. */
+export function departamentosDe(colaboradores: Colaborador[]): string[] {
+  const nombres = new Set<string>();
+  let haySinDepartamento = false;
+  for (const c of colaboradores) {
+    if (c.departamento) nombres.add(c.departamento);
+    else haySinDepartamento = true;
+  }
+  const lista = [...nombres].sort((a, b) => a.localeCompare(b, "es"));
+  return haySinDepartamento ? [...lista, SIN_DEPARTAMENTO] : lista;
 }
 
 // ---------- Formato y semáforo ----------

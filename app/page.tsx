@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { obtenerAsistencia } from "@/lib/ctrlit";
+import { obtenerPlantilla } from "@/lib/personal";
 import { agruparPorColaborador, type DatosSemana } from "@/lib/checadas";
 import { diasDeSemana, formatoApi, hoyEnMexico, parseSemana } from "@/lib/semana";
 import Tablero from "./_components/Tablero";
@@ -23,13 +24,24 @@ async function ContenidoSemana({ searchParams }: Pick<PageProps<"/">, "searchPar
   const semana = parseSemana(valor);
   const dias = diasDeSemana(semana);
 
-  const registros = await obtenerAsistencia(formatoApi(dias[0]), formatoApi(dias[6]));
+  // CtrlIT y la plantilla en paralelo. Si falla CtrlIT, el error llega a app/error.tsx;
+  // si falla SQL Server, el tablero se degrada a solo checadas.
+  const [asistencia, plantilla] = await Promise.allSettled([
+    obtenerAsistencia(formatoApi(dias[0]), formatoApi(dias[6])),
+    obtenerPlantilla(),
+  ]);
+  if (asistencia.status === "rejected") throw asistencia.reason;
+  if (plantilla.status === "rejected") {
+    console.error("No se pudo cargar la plantilla de Personal:", plantilla.reason);
+  }
+  const filas = plantilla.status === "fulfilled" ? plantilla.value : null;
 
   const datos: DatosSemana = {
     semana,
     lunes: dias[0],
     consultadoEn: new Date().toISOString(),
-    colaboradores: agruparPorColaborador(registros, dias[0]),
+    plantillaDisponible: filas !== null,
+    colaboradores: agruparPorColaborador(asistencia.value, dias[0], filas),
   };
 
   return <Tablero key={semana} datos={datos} hoy={hoyEnMexico()} />;

@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import {
   NOMBRES_DIAS,
   contar,
+  departamentosDe,
   filtrar,
   type DatosSemana,
   type DiaSemana,
@@ -26,6 +27,7 @@ const FILTROS: { id: Filtro; etiqueta: string; punto: string }[] = [
   { id: "todos", etiqueta: "TODOS", punto: "bg-slate-400" },
   { id: "completos", etiqueta: "COMPLETOS", punto: "bg-green-400" },
   { id: "sinSalida", etiqueta: "SIN SALIDA", punto: "bg-sky-400" },
+  { id: "sinRegistro", etiqueta: "SIN REGISTRO", punto: "bg-slate-500" },
 ];
 
 /** ISO → "08:33 a.m." en la zona de México. */
@@ -54,12 +56,22 @@ export default function Tablero({ datos, hoy }: Props) {
   );
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [texto, setTexto] = useState("");
+  // null = todos los departamentos. Sin plantilla no hay selector y siempre es null.
+  const [departamentoElegido, setDepartamento] = useState<string | null>(null);
   const [actualizando, startTransition] = useTransition();
 
-  const conteos = useMemo(() => contar(datos.colaboradores, dia), [datos.colaboradores, dia]);
+  const departamento = datos.plantillaDisponible ? departamentoElegido : null;
+  const departamentos = useMemo(() => departamentosDe(datos.colaboradores), [datos.colaboradores]);
+  // Sin plantilla no existe SIN REGISTRO: el tablero se ve como en SPEC 01.
+  const filtros = datos.plantillaDisponible ? FILTROS : FILTROS.filter((f) => f.id !== "sinRegistro");
+
+  const conteos = useMemo(
+    () => contar(datos.colaboradores, dia, departamento),
+    [datos.colaboradores, dia, departamento],
+  );
   const visibles = useMemo(
-    () => filtrar(datos.colaboradores, dia, filtro, texto),
-    [datos.colaboradores, dia, filtro, texto],
+    () => filtrar(datos.colaboradores, dia, filtro, texto, departamento),
+    [datos.colaboradores, dia, filtro, texto, departamento],
   );
 
   const botonSemana =
@@ -102,7 +114,7 @@ export default function Tablero({ datos, hoy }: Props) {
 
           <div className="flex items-center gap-3 text-sm text-slate-400">
             <span>
-              {conteos.todos} colaboradores · actualizado {horaActualizado(datos.consultadoEn)}
+              {datos.colaboradores.length} colaboradores · actualizado {horaActualizado(datos.consultadoEn)}
             </span>
             <button
               type="button"
@@ -146,24 +158,52 @@ export default function Tablero({ datos, hoy }: Props) {
           })}
         </div>
 
-        {/* Búsqueda */}
-        <label className="mb-4 flex items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/40 px-4 py-3 focus-within:border-slate-400">
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
-          <input
-            type="search"
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            placeholder="Buscar por nombre o RFC"
-            className="w-full bg-transparent text-slate-100 placeholder:text-slate-500 focus:outline-none"
-          />
-        </label>
+        {!datos.plantillaDisponible && (
+          <p
+            role="status"
+            className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-300"
+          >
+            No se pudo cargar la plantilla. Se muestran solo las checadas, sin departamentos ni SIN REGISTRO.
+          </p>
+        )}
+
+        {/* Búsqueda y departamento */}
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+          <label className="flex flex-1 items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/40 px-4 py-3 focus-within:border-slate-400">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Buscar por nombre, RFC o número de empleado"
+              className="w-full bg-transparent text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+          </label>
+          {datos.plantillaDisponible && (
+            <select
+              aria-label="Departamento"
+              value={departamento ?? ""}
+              onChange={(e) => setDepartamento(e.target.value || null)}
+              className="rounded-lg border border-slate-600 bg-slate-900/40 px-4 py-3 text-slate-100 focus:border-slate-400 focus:outline-none sm:w-72"
+            >
+              <option value="">Todos los departamentos</option>
+              {departamentos.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
 
         {/* Filtros */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {FILTROS.map((f) => {
+        <div
+          className={`grid grid-cols-1 gap-3 ${filtros.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"}`}
+        >
+          {filtros.map((f) => {
             const activo = filtro === f.id;
             return (
               <button
@@ -196,7 +236,12 @@ export default function Tablero({ datos, hoy }: Props) {
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visibles.map((c) => (
-            <TarjetaColaborador key={c.id} colaborador={c} diaSeleccionado={dia} />
+            <TarjetaColaborador
+              key={c.id}
+              colaborador={c}
+              diaSeleccionado={dia}
+              plantillaDisponible={datos.plantillaDisponible}
+            />
           ))}
         </div>
       )}
