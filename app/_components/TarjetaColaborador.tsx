@@ -22,11 +22,31 @@ const COLOR_INSIGNIA: Record<Semaforo, string> = {
 
 function Insignia({ color, children }: { color: Semaforo; children: ReactNode }) {
   return (
-    <span className={`rounded px-1.5 py-0.5 font-semibold tabular-nums ${COLOR_INSIGNIA[color]}`}>{children}</span>
+    <span className={`whitespace-nowrap rounded px-1.5 py-0.5 font-semibold tabular-nums ${COLOR_INSIGNIA[color]}`}>{children}</span>
   );
 }
 
 const GUION = <span className="text-slate-600">—</span>;
+
+/**
+ * Hora mostrada. Si la regla H Flex la ajustó (`real !== null`), lleva junto una etiqueta
+ * pequeña con la hora real checada, y el tooltip "Hora real: HH:MM".
+ */
+function Hora({ hora, real }: { hora: string; real: string | null }) {
+  if (real === null) return <>{hora}</>;
+  return (
+    <span
+      title={`Hora real: ${real}`}
+      aria-label={`${hora}, ajustada; hora real ${real}`}
+      className="inline-flex flex-col items-start whitespace-nowrap @xs:flex-row @xs:items-center @xs:gap-1"
+    >
+      {hora}
+      <span aria-hidden="true" className="rounded bg-sky-500/15 px-1 text-[10px] leading-4 text-sky-300">
+        {real}
+      </span>
+    </span>
+  );
+}
 
 const CIRCULO = "flex h-12 w-12 shrink-0 items-center justify-center rounded-full";
 
@@ -80,7 +100,7 @@ export default function TarjetaColaborador({ colaborador: c, diaSeleccionado, pl
       : `${SIN_DEPARTAMENTO} · ${c.rfc}`;
 
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-700/60 bg-slate-800/40 p-4">
+    <article className="@container flex flex-col rounded-2xl border border-slate-700/60 bg-slate-800/40 p-4">
       <header className="mb-4 flex items-center gap-3">
         <Avatar key={c.personal ?? c.id} personal={c.personal} iniciales={c.iniciales} />
         <div className="min-w-0 flex-1">
@@ -102,8 +122,8 @@ export default function TarjetaColaborador({ colaborador: c, diaSeleccionado, pl
 
       <table className="w-full table-fixed border-separate border-spacing-y-0.5 text-sm">
         <colgroup>
-          <col className="w-[18%]" />
-          <col className="w-[24%]" />
+          <col className="w-[16%]" />
+          <col className="w-[26%]" />
           <col className="w-[28%]" />
           <col className="w-[30%]" />
         </colgroup>
@@ -123,11 +143,11 @@ export default function TarjetaColaborador({ colaborador: c, diaSeleccionado, pl
             return (
               <tr key={nombre}>
                 <td className={`${celda} rounded-l-md border-l py-1 pl-2 text-slate-400`}>{nombre}</td>
-                <td className={`${celda} py-1 tabular-nums text-slate-200`}>{d ? d.entrada : GUION}</td>
+                <td className={`${celda} py-1 tabular-nums text-slate-200`}>{d ? <Hora hora={d.entrada} real={d.entradaReal} /> : GUION}</td>
                 <td className={`${celda} py-1 tabular-nums text-slate-200`}>
                   {d?.salida ? (
                     <>
-                      {d.salida}
+                      <Hora hora={d.salida} real={d.salidaReal} />
                       {d.salidaDiaSiguiente && (
                         <sup className="ml-0.5 text-[10px] text-sky-400" title="Salida al día siguiente">
                           +1

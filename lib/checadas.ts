@@ -11,6 +11,8 @@ export type Checada = {
   salida: string | null; // "18:09" o null si no hay salida
   salidaDiaSiguiente: boolean; // true → mostrar "+1"
   minutos: number | null; // minutos trabajados; null si no hay salida
+  entradaReal: string | null; // hora real ("07:42") solo si la entrada se ajustó (regla H Flex); si no, null
+  salidaReal: string | null; // hora real ("20:05") solo si la salida se ajustó (regla H Flex); si no, null
 };
 
 export type Colaborador = {
@@ -38,6 +40,11 @@ export type Filtro = "todos" | "completos" | "sinSalida" | "sinRegistro";
 export const SIN_DEPARTAMENTO = "SIN DEPARTAMENTO";
 
 export const META_DIARIA_MIN = 570; // 9.5h
+
+// Ventana de horario H Flex (SPEC 03): la entrada cuenta desde las 08:00 y la salida hasta las 19:30.
+export const FUENTE_H_FLEX = "H Flex";
+export const H_FLEX_ENTRADA_MIN = 8 * 60; // 08:00, en minutos del día
+export const H_FLEX_SALIDA_MAX = 19 * 60 + 30; // 19:30, en minutos del día
 export const TOPE_GRAFICA_MIN = 720; // 12h
 
 export const NOMBRES_DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"] as const;
@@ -81,14 +88,42 @@ function claveRfc(rfc: string | null | undefined): string {
   return limpiar(rfc).toUpperCase();
 }
 
-function convertirDia(d: Acumulado | null): Checada | null {
+/** Hora de pared `minutosDelDia` en la fecha `fecha` ("yyyy-MM-dd"). */
+function horaEnFecha(fecha: string, minutosDelDia: number): HoraPared {
+  const h = String(Math.floor(minutosDelDia / 60)).padStart(2, "0");
+  const m = String(minutosDelDia % 60).padStart(2, "0");
+  return { fecha, hora: `${h}:${m}`, ms: Date.parse(`${fecha}T00:00:00Z`) + minutosDelDia * 60000 };
+}
+
+/**
+ * Convierte el acumulado de un día en la `Checada` que ve el cliente.
+ *
+ * Primero se valida la salida con las horas reales (una salida ≤ entrada se descarta).
+ * Después, si `hFlex` y la salida no cae al día siguiente, se aplica la ventana H Flex:
+ * entrada mínima 08:00 y salida máxima 19:30 de la fecha de entrada. Los minutos se
+ * calculan con las horas ajustadas y nunca son negativos.
+ */
+function convertirDia(d: Acumulado | null, hFlex: boolean): Checada | null {
   if (!d) return null;
   const salidaValida = d.salida && d.salida.ms > d.entrada.ms ? d.salida : null;
+  const salidaDiaSiguiente = !!salidaValida && salidaValida.fecha > d.entrada.fecha;
+
+  let entrada = d.entrada;
+  let salida = salidaValida;
+  if (hFlex && !salidaDiaSiguiente) {
+    const minima = horaEnFecha(d.entrada.fecha, H_FLEX_ENTRADA_MIN);
+    if (entrada.ms < minima.ms) entrada = minima;
+    const maxima = horaEnFecha(d.entrada.fecha, H_FLEX_SALIDA_MAX);
+    if (salida && salida.ms > maxima.ms) salida = maxima;
+  }
+
   return {
-    entrada: d.entrada.hora,
-    salida: salidaValida?.hora ?? null,
-    salidaDiaSiguiente: !!salidaValida && salidaValida.fecha > d.entrada.fecha,
-    minutos: salidaValida ? Math.round((salidaValida.ms - d.entrada.ms) / 60000) : null,
+    entrada: entrada.hora,
+    salida: salida?.hora ?? null,
+    salidaDiaSiguiente,
+    minutos: salida ? Math.max(0, Math.round((salida.ms - entrada.ms) / 60000)) : null,
+    entradaReal: entrada !== d.entrada ? d.entrada.hora : null,
+    salidaReal: salida && salidaValida && salida !== salidaValida ? salidaValida.hora : null,
   };
 }
 
@@ -163,7 +198,7 @@ export function agruparPorColaborador(
       personal: fila?.personal || null,
       departamento: fila?.departamento || null,
       fuente: fila?.fuente ?? null,
-      dias: dias.map(convertirDia),
+      dias: dias.map((d) => convertirDia(d, fila?.fuente === FUENTE_H_FLEX)),
     });
   }
 
