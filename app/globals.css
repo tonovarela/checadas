@@ -18,3 +18,17 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Barra de progreso indeterminada (app/_components/Cargando.tsx). */
+@theme {
+  --animate-progreso: progreso 1.1s ease-in-out infinite;
+
+  @keyframes progreso {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(400%);
+    }
+  }
+}

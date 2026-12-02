@@ -13,9 +13,12 @@ export default function Esqueleto() {
             <div key={i} className={`${bloque} h-14`} />
           ))}
         </div>
-        <div className={`${bloque} mb-4 h-12`} />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {Array.from({ length: 3 }, (_, i) => (
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+          <div className={`${bloque} h-12 flex-1`} />
+          <div className={`${bloque} h-12 sm:w-72`} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
             <div key={i} className={`${bloque} h-14`} />
           ))}
         </div>

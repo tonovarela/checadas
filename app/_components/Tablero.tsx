@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition, type MouseEvent } from "react";
 import {
   NOMBRES_DIAS,
   contar,
@@ -21,6 +22,7 @@ import {
   semanaSiguiente,
 } from "@/lib/semana";
 import { actualizar } from "../actions";
+import { AvisoCarga, BarraProgreso } from "./Cargando";
 import TarjetaColaborador from "./TarjetaColaborador";
 
 const FILTROS: { id: Filtro; etiqueta: string; punto: string }[] = [
@@ -59,6 +61,22 @@ export default function Tablero({ datos, hoy }: Props) {
   // null = todos los departamentos. Sin plantilla no hay selector y siempre es null.
   const [departamentoElegido, setDepartamento] = useState<string | null>(null);
   const [actualizando, startTransition] = useTransition();
+  // Cambio de semana: router.push dentro de una transición mantiene `navegando` en true
+  // hasta que el servidor termina de construir la nueva semana.
+  const router = useRouter();
+  const [navegando, startNavegacion] = useTransition();
+  const [semanaDestino, setSemanaDestino] = useState<string | null>(null);
+  const ocupado = navegando || actualizando;
+  const textoCarga =
+    navegando && semanaDestino ? `Cargando semana ${numeroSemana(semanaDestino)}…` : "Actualizando datos…";
+
+  /** Clic normal en ‹ ›: navega en una transición. Ctrl/⌘/clic medio conservan el comportamiento del enlace. */
+  function irASemana(e: MouseEvent<HTMLAnchorElement>, semana: string) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    setSemanaDestino(semana);
+    startNavegacion(() => router.push(`?semana=${semana}`));
+  }
 
   const departamento = datos.plantillaDisponible ? departamentoElegido : null;
   const departamentos = useMemo(() => departamentosDe(datos.colaboradores), [datos.colaboradores]);
@@ -79,12 +97,14 @@ export default function Tablero({ datos, hoy }: Props) {
 
   return (
     <div>
+      {ocupado && <BarraProgreso />}
       <section className="rounded-2xl border border-slate-700/60 bg-slate-800/40 p-4 sm:p-6">
         {/* Navegación de semanas y estado */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Link
               href={`?semana=${semanaAnterior(datos.semana)}`}
+              onClick={(e) => irASemana(e, semanaAnterior(datos.semana))}
               aria-label="Semana anterior"
               className={`${botonSemana} bg-slate-700/60 text-slate-200 hover:bg-slate-600`}
             >
@@ -104,6 +124,7 @@ export default function Tablero({ datos, hoy }: Props) {
             ) : (
               <Link
                 href={`?semana=${semanaSiguiente(datos.semana)}`}
+                onClick={(e) => irASemana(e, semanaSiguiente(datos.semana))}
                 aria-label="Semana siguiente"
                 className={`${botonSemana} bg-slate-700/60 text-slate-200 hover:bg-slate-600`}
               >
@@ -228,23 +249,28 @@ export default function Tablero({ datos, hoy }: Props) {
         </div>
       </section>
 
-      {/* Tarjetas */}
-      {datos.colaboradores.length === 0 ? (
-        <EstadoVacio texto="Sin checadas en esta semana" />
-      ) : visibles.length === 0 ? (
-        <EstadoVacio texto="Ningún colaborador coincide" />
-      ) : (
-        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visibles.map((c) => (
-            <TarjetaColaborador
-              key={c.id}
-              colaborador={c}
-              diaSeleccionado={dia}
-              plantillaDisponible={datos.plantillaDisponible}
-            />
-          ))}
+      {/* Tarjetas: mientras el servidor trabaja se atenúan y aparece el aviso de carga. */}
+      <div aria-busy={ocupado}>
+        {ocupado && <AvisoCarga texto={textoCarga} />}
+        <div className={`transition-opacity ${ocupado ? "pointer-events-none opacity-40" : ""}`}>
+          {datos.colaboradores.length === 0 ? (
+            <EstadoVacio texto="Sin checadas en esta semana" />
+          ) : visibles.length === 0 ? (
+            <EstadoVacio texto="Ningún colaborador coincide" />
+          ) : (
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {visibles.map((c) => (
+                <TarjetaColaborador
+                  key={c.id}
+                  colaborador={c}
+                  diaSeleccionado={dia}
+                  plantillaDisponible={datos.plantillaDisponible}
+                />
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
