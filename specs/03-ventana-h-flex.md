@@ -1,6 +1,6 @@
 # SPEC 03 — Ventana de horario para colaboradores H Flex
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 01, SPEC 02
 > **Fecha:** 2026-12-02
 > **Objetivo:** Para colaboradores con fuente `H Flex`, contar la entrada desde las 08:00 como mínimo y la salida hasta las 19:30 como máximo, y mostrar en la tarjeta la hora real de las horas ajustadas.
