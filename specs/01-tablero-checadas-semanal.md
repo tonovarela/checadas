@@ -1,6 +1,6 @@
 # SPEC 01 — Tablero semanal de checadas
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** —
 > **Fecha:** 2026-12-02
 > **Objetivo:** Mostrar, según la maqueta `references/Maqueta.png`, las checadas de entrada y salida de cada colaborador por semana, con los datos del endpoint `asistencia-empresa` de CtrlIT.
@@ -151,7 +151,7 @@ Antes de escribir código, leer en `node_modules/next/dist/docs/01-app/` las gu�
    - 7 filas con entrada, salida (con `+1` cuando aplica) y horas con semáforo. Si no hay dato se muestra "—".
    - La fila del día seleccionado resaltada.
    - El total semanal con semáforo.
-   - Grid responsivo: 1 columna en móvil y 5 en ≥ 1280px.
+   - Grid responsivo: 1 columna en móvil y 4 en ≥ 1280px.
 8. **Gráfica semanal.** Crear `app/_components/GraficaSemana.tsx` en SVG puro, sin dependencias nuevas:
    - 7 barras L…D con altura proporcional a `minutos / TOPE_GRAFICA_MIN`.
    - Barras verdes si ≥ meta y ámbar si < meta.
