@@ -23,7 +23,7 @@ export type Colaborador = {
   personal: string | null; // número de personal ("0279"); null si no hay cruce
   departamento: string | null; // "VENTAS"; null si no hay cruce o falló la BD
   fuente: string | null; // "Aplica HE" | "H Flex" | null
-  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo; todas null si no checó en la semana
+  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo; al menos una no es null
 };
 
 export type DatosSemana = {
@@ -31,7 +31,8 @@ export type DatosSemana = {
   lunes: string; // "2026-11-30" (ISO)
   consultadoEn: string; // ISO del momento de la consulta
   plantillaDisponible: boolean; // false cuando falló SQL Server (modo degradado)
-  colaboradores: Colaborador[];
+  sinChecadasSemana: number; // registros en ALTA sin checadas en la semana (omitidos); 0 en modo degradado
+  colaboradores: Colaborador[]; // solo quien tiene al menos una checada en la semana
 };
 
 export type Filtro = "todos" | "completos" | "sinSalida" | "sinRegistro";
@@ -127,13 +128,6 @@ function convertirDia(d: Acumulado | null, hFlex: boolean): Checada | null {
   };
 }
 
-/** Iniciales a partir del nombre completo de Personal ("NOMBRE(S) PATERNO MATERNO"): primer nombre + paterno. */
-function inicialesDeNombreCompleto(nombreCompleto: string): string {
-  const partes = nombreCompleto.split(" ").filter(Boolean);
-  const paterno = partes.length >= 3 ? partes[partes.length - 2] : partes[1];
-  return `${partes[0]?.charAt(0) ?? ""}${paterno?.charAt(0) ?? ""}`.toUpperCase() || "?";
-}
-
 /**
  * Agrupa los registros crudos por colaborador (RFC) y día de la semana que empieza en `lunes`,
  * y los une con la plantilla de Personal.
@@ -143,9 +137,10 @@ function inicialesDeNombreCompleto(nombreCompleto: string): string {
  * - Si un colaborador tiene dos registros el mismo día, se toma la entrada más temprana
  *   y la salida más tardía.
  * - Registros fuera de la semana o sin entrada válida se ignoran.
- * - Con `plantilla`: el universo es ALTA ∪ quien checó. Quien está en ALTA sin checadas
- *   aparece con sus 7 días en `null`. Con cruce, nombre, número de personal, departamento
- *   y fuente salen de Personal.
+ * - El universo es solo quien checó al menos una vez en la semana (SPEC 04). Quien está en
+ *   ALTA sin checadas no se incluye; se cuenta aparte con `contarSinChecadas`.
+ * - Con `plantilla`: con cruce, nombre, número de personal, departamento y fuente salen
+ *   de Personal.
  * - Con `plantilla = null` (modo degradado): solo quien checó, con los datos de CtrlIT.
  * - El resultado va ordenado alfabéticamente por nombre completo.
  */
@@ -182,7 +177,7 @@ export function agruparPorColaborador(
 
   const colaboradores: Colaborador[] = [];
 
-  // Quien checó en la semana (con o sin cruce en Personal).
+  // Solo quien checó en la semana (con o sin cruce en Personal).
   const filaPorRfc = new Map((plantilla ?? []).map((f) => [f.rfc, f]));
   for (const [clave, { base, dias }] of porRfc) {
     const nombre = limpiar(base.nombre);
@@ -202,22 +197,14 @@ export function agruparPorColaborador(
     });
   }
 
-  // Quien está en ALTA sin checadas en la semana.
-  for (const fila of plantilla ?? []) {
-    if (porRfc.has(fila.rfc)) continue;
-    colaboradores.push({
-      id: fila.rfc,
-      nombreCompleto: fila.nombre,
-      rfc: fila.rfc,
-      iniciales: inicialesDeNombreCompleto(fila.nombre),
-      personal: fila.personal || null,
-      departamento: fila.departamento || null,
-      fuente: fila.fuente,
-      dias: Array(7).fill(null),
-    });
-  }
-
   return colaboradores.sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, "es"));
+}
+
+/** Cuántos registros de la plantilla no tienen cruce con ningún colaborador que checó en la semana. */
+export function contarSinChecadas(plantilla: FilaPersonal[] | null, colaboradores: Colaborador[]): number {
+  if (!plantilla) return 0;
+  const conChecadas = new Set(colaboradores.map((c) => c.id));
+  return plantilla.filter((f) => !conChecadas.has(f.rfc)).length;
 }
 
 // ---------- Filtros y conteos ----------

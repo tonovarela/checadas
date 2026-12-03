@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { obtenerAsistencia } from "@/lib/ctrlit";
 import { obtenerPlantilla } from "@/lib/personal";
-import { agruparPorColaborador, type DatosSemana } from "@/lib/checadas";
+import { agruparPorColaborador, contarSinChecadas, type DatosSemana } from "@/lib/checadas";
 import { diasDeSemana, formatoApi, hoyEnMexico, parseSemana } from "@/lib/semana";
 import Tablero from "./_components/Tablero";
 import Esqueleto from "./_components/Esqueleto";
@@ -35,13 +35,16 @@ async function ContenidoSemana({ searchParams }: Pick<PageProps<"/">, "searchPar
     console.error("No se pudo cargar la plantilla de Personal:", plantilla.reason);
   }
   const filas = plantilla.status === "fulfilled" ? plantilla.value : null;
+  // Solo quien checó en la semana; quien está en ALTA sin checadas se cuenta aparte.
+  const colaboradores = agruparPorColaborador(asistencia.value, dias[0], filas);
 
   const datos: DatosSemana = {
     semana,
     lunes: dias[0],
     consultadoEn: new Date().toISOString(),
     plantillaDisponible: filas !== null,
-    colaboradores: agruparPorColaborador(asistencia.value, dias[0], filas),
+    sinChecadasSemana: contarSinChecadas(filas, colaboradores),
+    colaboradores,
   };
 
   return <Tablero key={semana} datos={datos} hoy={hoyEnMexico()} />;

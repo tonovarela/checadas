@@ -135,7 +135,11 @@ export default function Tablero({ datos, hoy }: Props) {
 
           <div className="flex items-center gap-3 text-sm text-slate-400">
             <span>
-              {datos.colaboradores.length} colaboradores · actualizado {horaActualizado(datos.consultadoEn)}
+              {datos.colaboradores.length} colaboradores
+              {/* Quien está en ALTA sin checadas en la semana no se manda al cliente (SPEC 04). */}
+              {datos.plantillaDisponible && datos.sinChecadasSemana > 0 &&
+                ` · ${datos.sinChecadasSemana} sin checadas en la semana`}
+              {" "}· actualizado {horaActualizado(datos.consultadoEn)}
             </span>
             <button
               type="button"
