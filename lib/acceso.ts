@@ -3,7 +3,7 @@
 // Sin dependencias de Next, para probarla aislada.
 
 /** Texto de la respuesta 403. */
-export const MENSAJE_SOLO_MACOS = "Acceso permitido solo desde equipos macOS.";
+export const MENSAJE_SOLO_MACOS = "Acceso no permitido ";
 
 /**
  * true si el navegador declara macOS: el User-Agent contiene "Macintosh" y, si viene
