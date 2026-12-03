@@ -1,0 +1,10 @@
+# Ejecución en el servidor (SPEC 06).
+# El .env con las credenciales vive solo en el servidor (cópialo de .env.template).
+# Actualizar: docker compose pull && docker compose up -d
+services:
+  checadas:
+    image: tonovarela/checadas:latest
+    env_file: .env
+    restart: unless-stopped
+    ports:
+      - "3000:3000"

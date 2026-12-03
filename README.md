@@ -14,11 +14,55 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000/checadas](http://localhost:3000/checadas) with your browser to see the result. The app always runs under the `/checadas` base path (see `lib/rutas.ts`), so `http://localhost:3000/` returns 404.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+
+## Docker
+
+La app se publica como la imagen pública `tonovarela/checadas` (`linux/amd64`) y se sirve bajo la ruta `/checadas` detrás del proxy. La imagen **no** contiene credenciales: se pasan al ejecutar el contenedor.
+
+### Publicar una versión (desde la Mac)
+
+1. Inicia sesión en Docker Hub una sola vez: `docker login`.
+2. Sube la versión en `package.json` (por ejemplo, `npm version patch --no-git-tag-version`). Si no lo haces, se sobrescribe la etiqueta anterior.
+3. Publica:
+
+   ```bash
+   npm run docker:publicar
+   ```
+
+   Construye con `docker buildx` para `linux/amd64` y sube `tonovarela/checadas:<versión>` y `tonovarela/checadas:latest`.
+
+Para probar la imagen en local sin publicarla:
+
+```bash
+docker buildx build --platform linux/amd64 -t checadas:local --load .
+docker run --rm -p 3000:3000 --env-file .env checadas:local   # http://localhost:3000/checadas
+```
+
+### Ejecutar en el servidor
+
+1. Copia `docker-compose.yml` al servidor.
+2. En la misma carpeta, crea `.env` a partir de `.env.template` con `CTRLIT_URL`, `TOKEN` y `DATABASE_*`. Los valores van sin comillas, porque `env_file` no las quita.
+3. Descarga y levanta (también para actualizar):
+
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+
+El contenedor escucha en el puerto `3000` y sirve la app en `/checadas`. `/` responde 404. Los errores de conexión a CtrlIT o SQL Server se ven con `docker compose logs -f checadas`.
+
+### Requisitos para el proxy
+
+El proxy que publica `https://<dominio>/checadas` debe:
+
+- **Reenviar `/checadas` y `/checadas/*` al contenedor sin quitar el prefijo.** La app espera recibir `/checadas/...`, porque `basePath` está incrustado en la construcción.
+- **Desactivar el *buffering* de la respuesta** (en nginx, `proxy_buffering off;`). La página llega en streaming: primero el esqueleto de carga y después los datos.
+- **Aceptar respuestas en streaming (*chunked*)** sin esperar a que terminen.
+- **Conservar el header `Host`, o enviar `X-Forwarded-Host` y `X-Forwarded-Proto`.** El botón "Actualizar" es una Server Action y Next rechaza la petición si el origen no coincide con el host.
 
 ## Learn More
 

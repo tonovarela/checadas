@@ -1,0 +1,12 @@
+# Nada de credenciales ni artefactos locales en el contexto de la imagen (SPEC 06).
+.env*
+!.env.template
+node_modules
+.next
+.git
+.claude
+.agents
+specs
+references
+*.tsbuildinfo
+.playwright-mcp

@@ -13,6 +13,7 @@ import {
   type Incidencia,
   type Semaforo,
 } from "@/lib/checadas";
+import { BASE_PATH } from "@/lib/rutas";
 import GraficaSemana from "./GraficaSemana";
 
 const COLOR_INSIGNIA: Record<Semaforo, string> = {
@@ -103,7 +104,8 @@ function Avatar({ personal, iniciales }: { personal: string | null; iniciales: s
     // eslint-disable-next-line @next/next/no-img-element
     <img
       ref={ref}
-      src={`/api/foto/${encodeURIComponent(personal)}`}
+      // basePath no se agrega solo en un <img>: va explícito (SPEC 06).
+      src={`${BASE_PATH}/api/foto/${encodeURIComponent(personal)}`}
       alt=""
       loading="lazy"
       decoding="async"

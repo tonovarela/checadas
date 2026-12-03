@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "docker:publicar": "docker buildx build --platform linux/amd64 -t tonovarela/checadas:$npm_package_version -t tonovarela/checadas:latest --push ."
   },
   "dependencies": {
     "mssql": "12.7.14",
