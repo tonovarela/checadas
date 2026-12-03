@@ -1,6 +1,6 @@
 # SPEC 05 — Vacaciones y permisos en el despliegue semanal
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 01, SPEC 02, SPEC 04
 > **Fecha:** 2026-12-03
 > **Objetivo:** Marcar en cada día de la tarjeta las vacaciones y los permisos registrados en Buk, y agregar el contador `VACACIONES (SEMANA)` de la maqueta.

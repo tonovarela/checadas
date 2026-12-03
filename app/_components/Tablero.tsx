@@ -30,7 +30,15 @@ const FILTROS: { id: Filtro; etiqueta: string; punto: string }[] = [
   { id: "completos", etiqueta: "COMPLETOS", punto: "bg-green-400" },
   { id: "sinSalida", etiqueta: "SIN SALIDA", punto: "bg-sky-400" },
   { id: "sinRegistro", etiqueta: "SIN REGISTRO", punto: "bg-slate-500" },
+  { id: "vacaciones", etiqueta: "VACACIONES (SEMANA)", punto: "bg-amber-400" },
 ];
+
+// Clases completas para que Tailwind las detecte: 5 filtros con plantilla y Buk, 3 o 4 en modo degradado.
+const COLUMNAS_FILTROS: Record<number, string> = {
+  3: "sm:grid-cols-3",
+  4: "sm:grid-cols-2 lg:grid-cols-4",
+  5: "sm:grid-cols-2 lg:grid-cols-5",
+};
 
 /** ISO → "08:33 a.m." en la zona de México. */
 function horaActualizado(iso: string): string {
@@ -80,8 +88,11 @@ export default function Tablero({ datos, hoy }: Props) {
 
   const departamento = datos.plantillaDisponible ? departamentoElegido : null;
   const departamentos = useMemo(() => departamentosDe(datos.colaboradores), [datos.colaboradores]);
-  // Sin plantilla no existe SIN REGISTRO: el tablero se ve como en SPEC 01.
-  const filtros = datos.plantillaDisponible ? FILTROS : FILTROS.filter((f) => f.id !== "sinRegistro");
+  // Sin plantilla no existe SIN REGISTRO (SPEC 02); sin Buk no existe VACACIONES (SPEC 05).
+  const filtros = FILTROS.filter(
+    (f) =>
+      (f.id !== "sinRegistro" || datos.plantillaDisponible) && (f.id !== "vacaciones" || datos.incidenciasDisponibles),
+  );
 
   const conteos = useMemo(
     () => contar(datos.colaboradores, dia, departamento),
@@ -192,6 +203,15 @@ export default function Tablero({ datos, hoy }: Props) {
           </p>
         )}
 
+        {!datos.incidenciasDisponibles && (
+          <p
+            role="status"
+            className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-300"
+          >
+            No se pudieron cargar vacaciones y permisos
+          </p>
+        )}
+
         {/* Búsqueda y departamento */}
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
           <label className="flex flex-1 items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/40 px-4 py-3 focus-within:border-slate-400">
@@ -226,7 +246,7 @@ export default function Tablero({ datos, hoy }: Props) {
 
         {/* Filtros */}
         <div
-          className={`grid grid-cols-1 gap-3 ${filtros.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"}`}
+          className={`grid grid-cols-1 gap-3 ${COLUMNAS_FILTROS[filtros.length] ?? "sm:grid-cols-3"}`}
         >
           {filtros.map((f) => {
             const activo = filtro === f.id;

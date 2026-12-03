@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { obtenerAsistencia } from "@/lib/ctrlit";
+import { obtenerIncidencias } from "@/lib/incidencias";
 import { obtenerPlantilla } from "@/lib/personal";
 import { agruparPorColaborador, contarSinChecadas, type DatosSemana } from "@/lib/checadas";
 import { diasDeSemana, formatoApi, hoyEnMexico, parseSemana } from "@/lib/semana";
@@ -24,25 +25,32 @@ async function ContenidoSemana({ searchParams }: Pick<PageProps<"/">, "searchPar
   const semana = parseSemana(valor);
   const dias = diasDeSemana(semana);
 
-  // CtrlIT y la plantilla en paralelo. Si falla CtrlIT, el error llega a app/error.tsx;
-  // si falla SQL Server, el tablero se degrada a solo checadas.
-  const [asistencia, plantilla] = await Promise.allSettled([
+  // CtrlIT, la plantilla y Buk en paralelo. Si falla CtrlIT, el error llega a app/error.tsx;
+  // si falla la plantilla o Buk, el tablero se degrada sin esa parte.
+  const [asistencia, plantilla, incidencias] = await Promise.allSettled([
     obtenerAsistencia(formatoApi(dias[0]), formatoApi(dias[6])),
     obtenerPlantilla(),
+    obtenerIncidencias(dias[0], dias[6]),
   ]);
   if (asistencia.status === "rejected") throw asistencia.reason;
   if (plantilla.status === "rejected") {
     console.error("No se pudo cargar la plantilla de Personal:", plantilla.reason);
   }
+  if (incidencias.status === "rejected") {
+    console.error("No se pudieron cargar vacaciones y permisos de Buk:", incidencias.reason);
+  }
   const filas = plantilla.status === "fulfilled" ? plantilla.value : null;
-  // Solo quien checó en la semana; quien está en ALTA sin checadas se cuenta aparte.
-  const colaboradores = agruparPorColaborador(asistencia.value, dias[0], filas);
+  const eventos = incidencias.status === "fulfilled" ? incidencias.value : null;
+  // Quien checó en la semana ∪ quien está en ALTA con vacaciones o permisos;
+  // el resto de la plantilla se cuenta aparte.
+  const colaboradores = agruparPorColaborador(asistencia.value, dias[0], filas, eventos);
 
   const datos: DatosSemana = {
     semana,
     lunes: dias[0],
     consultadoEn: new Date().toISOString(),
     plantillaDisponible: filas !== null,
+    incidenciasDisponibles: eventos !== null,
     sinChecadasSemana: contarSinChecadas(filas, colaboradores),
     colaboradores,
   };

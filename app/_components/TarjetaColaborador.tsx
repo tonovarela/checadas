@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   NOMBRES_DIAS,
   SIN_DEPARTAMENTO,
@@ -10,6 +10,7 @@ import {
   totalSemana,
   type Colaborador,
   type DiaSemana,
+  type Incidencia,
   type Semaforo,
 } from "@/lib/checadas";
 import GraficaSemana from "./GraficaSemana";
@@ -27,6 +28,34 @@ function Insignia({ color, children }: { color: Semaforo; children: ReactNode })
 }
 
 const GUION = <span className="text-slate-600">—</span>;
+
+const COLOR_INCIDENCIA: Record<Incidencia["clase"], string> = {
+  vacaciones: "bg-amber-500/15 text-amber-300",
+  permiso: "bg-violet-500/15 text-violet-300",
+};
+
+/** Vacación o permiso de Buk (SPEC 05). Truncado con "…"; el detalle completo va en el tooltip. */
+function ChipIncidencia({ incidencia }: { incidencia: Incidencia }) {
+  return (
+    <span
+      title={incidencia.detalle}
+      aria-label={incidencia.detalle}
+      className={`max-w-full truncate rounded px-1.5 text-[10px] leading-4 ${COLOR_INCIDENCIA[incidencia.clase]}`}
+    >
+      {incidencia.etiqueta}
+    </span>
+  );
+}
+
+function Chips({ incidencias }: { incidencias: Incidencia[] }) {
+  return (
+    <div className="flex min-w-0 flex-wrap gap-1">
+      {incidencias.map((incidencia, i) => (
+        <ChipIncidencia key={i} incidencia={incidencia} />
+      ))}
+    </div>
+  );
+}
 
 /**
  * Hora mostrada. Si la regla H Flex la ajustó (`real !== null`), lleva junto una etiqueta
@@ -138,30 +167,56 @@ export default function TarjetaColaborador({ colaborador: c, diaSeleccionado, pl
         <tbody>
           {NOMBRES_DIAS.map((nombre, i) => {
             const d = c.dias[i];
+            const eventos = c.incidencias[i];
             const seleccionado = i === diaSeleccionado;
             const celda = seleccionado ? "border-y border-slate-500 bg-slate-700/40" : "border-y border-transparent";
+            const dia = <td className={`${celda} rounded-l-md border-l py-1 pl-2 text-slate-400`}>{nombre}</td>;
+
+            // Sin checada y con vacaciones o permisos: los chips ocupan Entrada, Salida y Horas.
+            if (!d && eventos.length > 0) {
+              return (
+                <tr key={nombre}>
+                  {dia}
+                  <td colSpan={3} className={`${celda} rounded-r-md border-r py-1 pr-2`}>
+                    <Chips incidencias={eventos} />
+                  </td>
+                </tr>
+              );
+            }
+
             return (
-              <tr key={nombre}>
-                <td className={`${celda} rounded-l-md border-l py-1 pl-2 text-slate-400`}>{nombre}</td>
-                <td className={`${celda} py-1 tabular-nums text-slate-200`}>{d ? <Hora hora={d.entrada} real={d.entradaReal} /> : GUION}</td>
-                <td className={`${celda} py-1 tabular-nums text-slate-200`}>
-                  {d?.salida ? (
-                    <>
-                      <Hora hora={d.salida} real={d.salidaReal} />
-                      {d.salidaDiaSiguiente && (
-                        <sup className="ml-0.5 text-[10px] text-sky-400" title="Salida al día siguiente">
-                          +1
-                        </sup>
-                      )}
-                    </>
-                  ) : (
-                    GUION
-                  )}
-                </td>
-                <td className={`${celda} rounded-r-md border-r py-1 pr-2 text-right`}>
-                  {d?.minutos != null ? <Insignia color={semaforoDia(d.minutos)}>{formatoHoras(d.minutos)}</Insignia> : GUION}
-                </td>
-              </tr>
+              <Fragment key={nombre}>
+                <tr>
+                  {dia}
+                  <td className={`${celda} py-1 tabular-nums text-slate-200`}>{d ? <Hora hora={d.entrada} real={d.entradaReal} /> : GUION}</td>
+                  <td className={`${celda} py-1 tabular-nums text-slate-200`}>
+                    {d?.salida ? (
+                      <>
+                        <Hora hora={d.salida} real={d.salidaReal} />
+                        {d.salidaDiaSiguiente && (
+                          <sup className="ml-0.5 text-[10px] text-sky-400" title="Salida al día siguiente">
+                            +1
+                          </sup>
+                        )}
+                      </>
+                    ) : (
+                      GUION
+                    )}
+                  </td>
+                  <td className={`${celda} rounded-r-md border-r py-1 pr-2 text-right`}>
+                    {d?.minutos != null ? <Insignia color={semaforoDia(d.minutos)}>{formatoHoras(d.minutos)}</Insignia> : GUION}
+                  </td>
+                </tr>
+                {/* Con checada: los chips van en una línea debajo, sin mover las columnas. */}
+                {eventos.length > 0 && (
+                  <tr>
+                    <td />
+                    <td colSpan={3} className="pb-1 pr-2">
+                      <Chips incidencias={eventos} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

@@ -2,7 +2,9 @@
 // No importa nada del servidor: también lo usa el cliente.
 
 import type { RegistroAsistencia } from "./ctrlit";
+import type { FilaIncidencia } from "./incidencias";
 import type { FilaPersonal } from "./personal";
+import { formatoCorto } from "./semana";
 
 export type DiaSemana = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = lunes
 
@@ -15,6 +17,13 @@ export type Checada = {
   salidaReal: string | null; // hora real ("20:05") solo si la salida se ajustó (regla H Flex); si no, null
 };
 
+/** Vacación o permiso de Buk en un día de la tarjeta (SPEC 05). */
+export type Incidencia = {
+  clase: "vacaciones" | "permiso";
+  etiqueta: string; // "Vacaciones" | "Permiso por hora con goce"
+  detalle: string; // tooltip: "Vacaciones del 30/11 al 04/12 (5 días)"
+};
+
 export type Colaborador = {
   id: string; // RFC normalizado: la única clave común a CtrlIT y Personal
   nombreCompleto: string; // "NOMBRE APELLIDO_PATERNO APELLIDO_MATERNO"
@@ -23,7 +32,9 @@ export type Colaborador = {
   personal: string | null; // número de personal ("0279"); null si no hay cruce
   departamento: string | null; // "VENTAS"; null si no hay cruce o falló la BD
   fuente: string | null; // "Aplica HE" | "H Flex" | null
-  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo; al menos una no es null
+  dias: (Checada | null)[]; // siempre 7 posiciones, de lunes a domingo
+  incidencias: Incidencia[][]; // siempre 7 posiciones (lunes a domingo); [] si no hay eventos ese día
+  // Invariante: al menos un día tiene checada o al menos un día tiene incidencias.
 };
 
 export type DatosSemana = {
@@ -31,11 +42,12 @@ export type DatosSemana = {
   lunes: string; // "2026-11-30" (ISO)
   consultadoEn: string; // ISO del momento de la consulta
   plantillaDisponible: boolean; // false cuando falló SQL Server (modo degradado)
-  sinChecadasSemana: number; // registros en ALTA sin checadas en la semana (omitidos); 0 en modo degradado
-  colaboradores: Colaborador[]; // solo quien tiene al menos una checada en la semana
+  incidenciasDisponibles: boolean; // false cuando falló alguna consulta de Buk (modo degradado)
+  sinChecadasSemana: number; // registros en ALTA sin checadas ni eventos en la semana (omitidos); 0 en modo degradado
+  colaboradores: Colaborador[]; // quien checó en la semana ∪ quien está en ALTA con vacaciones o permisos
 };
 
-export type Filtro = "todos" | "completos" | "sinSalida" | "sinRegistro";
+export type Filtro = "todos" | "completos" | "sinSalida" | "sinRegistro" | "vacaciones";
 
 /** Etiqueta para quien no tiene departamento. En el modelo se guarda `null`. */
 export const SIN_DEPARTAMENTO = "SIN DEPARTAMENTO";
@@ -128,6 +140,73 @@ function convertirDia(d: Acumulado | null, hFlex: boolean): Checada | null {
   };
 }
 
+/** Iniciales a partir del nombre completo de Personal ("NOMBRE(S) PATERNO MATERNO"): primer nombre + paterno. */
+function inicialesDeNombreCompleto(nombreCompleto: string): string {
+  const partes = nombreCompleto.split(" ").filter(Boolean);
+  const paterno = partes.length >= 3 ? partes[partes.length - 2] : partes[1];
+  return `${partes[0]?.charAt(0) ?? ""}${paterno?.charAt(0) ?? ""}`.toUpperCase() || "?";
+}
+
+// ---------- Vacaciones y permisos (SPEC 05) ----------
+
+/** "permiso_por_hora_con_goce" → "Permiso por hora con goce"; vacío o null → "Permiso". */
+function etiquetaPermiso(tipo: string | null): string {
+  const texto = (tipo ?? "").trim().replace(/_/g, " ");
+  return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : "Permiso";
+}
+
+/** 5 → "5 días", 1 → "1 día", 0.5 → "0.5 días" (hasta un decimal, sin ceros sobrantes). */
+function textoDias(dias: number): string {
+  const n = Number(dias.toFixed(1));
+  return `${n} ${n === 1 ? "día" : "días"}`;
+}
+
+function aIncidencia(f: FilaIncidencia): Incidencia {
+  const rango = `del ${formatoCorto(f.inicio)} al ${formatoCorto(f.fin)}`;
+  if (f.clase === "vacaciones") {
+    return {
+      clase: "vacaciones",
+      etiqueta: "Vacaciones",
+      detalle: f.dias != null ? `Vacaciones ${rango} (${textoDias(f.dias)})` : `Vacaciones ${rango}`,
+    };
+  }
+  const etiqueta = etiquetaPermiso(f.tipo);
+  return {
+    clase: "permiso",
+    etiqueta,
+    detalle: f.inicio === f.fin ? `${etiqueta} · ${formatoCorto(f.inicio)}` : `${etiqueta} ${rango}`,
+  };
+}
+
+function semanaVacia(): Incidencia[][] {
+  return Array.from({ length: 7 }, () => []);
+}
+
+/**
+ * Reparte los eventos por RFC y día de la semana que empieza en `lunes`. Cada evento marca
+ * todos los días entre `inicio` y `fin` (incluidos), recortados a la semana. En cada día van
+ * primero las vacaciones y después los permisos, conservando el orden de la consulta.
+ */
+function incidenciasPorRfc(filas: FilaIncidencia[], lunes: string): Map<string, Incidencia[][]> {
+  const porRfc = new Map<string, Incidencia[][]>();
+  for (const f of filas) {
+    const desde = Math.max(0, diasEntre(lunes, f.inicio));
+    const hasta = Math.min(6, diasEntre(lunes, f.fin));
+    if (desde > hasta) continue;
+    let semana = porRfc.get(f.rfc);
+    if (!semana) {
+      semana = semanaVacia();
+      porRfc.set(f.rfc, semana);
+    }
+    const incidencia = aIncidencia(f);
+    for (let dia = desde; dia <= hasta; dia++) semana[dia].push(incidencia);
+  }
+  for (const semana of porRfc.values()) {
+    for (const dia of semana) dia.sort((a, b) => (a.clase === b.clase ? 0 : a.clase === "vacaciones" ? -1 : 1));
+  }
+  return porRfc;
+}
+
 /**
  * Agrupa los registros crudos por colaborador (RFC) y día de la semana que empieza en `lunes`,
  * y los une con la plantilla de Personal.
@@ -137,8 +216,12 @@ function convertirDia(d: Acumulado | null, hFlex: boolean): Checada | null {
  * - Si un colaborador tiene dos registros el mismo día, se toma la entrada más temprana
  *   y la salida más tardía.
  * - Registros fuera de la semana o sin entrada válida se ignoran.
- * - El universo es solo quien checó al menos una vez en la semana (SPEC 04). Quien está en
- *   ALTA sin checadas no se incluye; se cuenta aparte con `contarSinChecadas`.
+ * - El universo es quien checó al menos una vez en la semana (SPEC 04) más quien está en ALTA
+ *   y tiene vacaciones o permisos en la semana (SPEC 05). Quien está en ALTA sin checadas ni
+ *   eventos no se incluye; se cuenta aparte con `contarSinChecadas`.
+ * - Con `incidencias`: cada colaborador lleva sus vacaciones y permisos por día. Los eventos
+ *   de un RFC fuera del universo se ignoran. Con `incidencias = null` (Buk falló), todos los
+ *   días van vacíos y el universo es el de SPEC 04.
  * - Con `plantilla`: con cruce, nombre, número de personal, departamento y fuente salen
  *   de Personal.
  * - Con `plantilla = null` (modo degradado): solo quien checó, con los datos de CtrlIT.
@@ -148,6 +231,7 @@ export function agruparPorColaborador(
   registros: RegistroAsistencia[],
   lunes: string,
   plantilla: FilaPersonal[] | null,
+  incidencias: FilaIncidencia[] | null,
 ): Colaborador[] {
   const porRfc = new Map<string, { base: RegistroAsistencia; dias: (Acumulado | null)[] }>();
 
@@ -176,8 +260,9 @@ export function agruparPorColaborador(
   }
 
   const colaboradores: Colaborador[] = [];
+  const eventos = incidenciasPorRfc(incidencias ?? [], lunes);
 
-  // Solo quien checó en la semana (con o sin cruce en Personal).
+  // Quien checó en la semana (con o sin cruce en Personal).
   const filaPorRfc = new Map((plantilla ?? []).map((f) => [f.rfc, f]));
   for (const [clave, { base, dias }] of porRfc) {
     const nombre = limpiar(base.nombre);
@@ -194,13 +279,31 @@ export function agruparPorColaborador(
       departamento: fila?.departamento || null,
       fuente: fila?.fuente ?? null,
       dias: dias.map((d) => convertirDia(d, fila?.fuente === FUENTE_H_FLEX)),
+      incidencias: eventos.get(clave) ?? semanaVacia(),
+    });
+  }
+
+  // Quien está en ALTA sin checadas, pero con vacaciones o permisos en la semana.
+  for (const fila of plantilla ?? []) {
+    const semana = eventos.get(fila.rfc);
+    if (!semana || porRfc.has(fila.rfc)) continue;
+    colaboradores.push({
+      id: fila.rfc,
+      nombreCompleto: fila.nombre,
+      rfc: fila.rfc,
+      iniciales: inicialesDeNombreCompleto(fila.nombre),
+      personal: fila.personal || null,
+      departamento: fila.departamento || null,
+      fuente: fila.fuente,
+      dias: Array(7).fill(null),
+      incidencias: semana,
     });
   }
 
   return colaboradores.sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, "es"));
 }
 
-/** Cuántos registros de la plantilla no tienen cruce con ningún colaborador que checó en la semana. */
+/** Cuántos registros de la plantilla no tienen cruce con ningún colaborador del universo (sin checadas ni eventos). */
 export function contarSinChecadas(plantilla: FilaPersonal[] | null, colaboradores: Colaborador[]): number {
   if (!plantilla) return 0;
   const conChecadas = new Set(colaboradores.map((c) => c.id));
@@ -220,6 +323,9 @@ function cumpleFiltro(c: Colaborador, dia: DiaSemana, filtro: Filtro): boolean {
       return !!checada && checada.salida === null;
     case "sinRegistro":
       return checada === null;
+    case "vacaciones":
+      // No depende del día: al menos un día de vacaciones en la semana.
+      return c.incidencias.some((eventos) => eventos.some((i) => i.clase === "vacaciones"));
   }
 }
 
@@ -244,6 +350,7 @@ export function contar(
     completos: delDepartamento.filter((c) => cumpleFiltro(c, dia, "completos")).length,
     sinSalida: delDepartamento.filter((c) => cumpleFiltro(c, dia, "sinSalida")).length,
     sinRegistro: delDepartamento.filter((c) => cumpleFiltro(c, dia, "sinRegistro")).length,
+    vacaciones: delDepartamento.filter((c) => cumpleFiltro(c, dia, "vacaciones")).length,
   };
 }
 

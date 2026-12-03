@@ -47,7 +47,8 @@ function configuracion(): sql.config {
   };
 }
 
-function obtenerPool(): Promise<sql.ConnectionPool> {
+/** Pool compartido con `lib/incidencias.ts`, para que `DATABASE_*` se lea solo aquí. */
+export function obtenerPool(): Promise<sql.ConnectionPool> {
   if (!globalConPool.__poolPersonal) {
     const pool = new sql.ConnectionPool(configuracion());
     // Si la conexión falla, se descarta la promesa para reintentar en la siguiente carga.
