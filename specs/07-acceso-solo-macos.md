@@ -1,6 +1,6 @@
 # SPEC 07 — Acceso solo desde navegadores en macOS
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 02, SPEC 06
 > **Fecha:** 2026-12-03
 > **Objetivo:** Rechazar con un `403` en texto plano toda petición a `/checadas` que no venga de un navegador en macOS, según su `User-Agent` y el Client Hint `Sec-CH-UA-Platform`.
