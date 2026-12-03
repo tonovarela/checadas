@@ -33,11 +33,13 @@ type AusenciaCruda = {
 
 // Las consultas del usuario, con el prefijo Buk.dbo. (la conexión apunta a Lito)
 // y filtradas por la semana. Sin order by: el orden no se usa.
+// Vacaciones: se excluyen las de menos de 1 día (SPEC 08); un `dias` null se conserva.
 const CONSULTA_VACACIONES = `
 select v.id_colaborador, v.personal, p.Registro2 rfc, v.dias, v.fecha_inicio, v.fecha_fin
 from Buk.dbo.Vacaciones v
 join Lito.dbo.Personal p on p.personal = v.personal
-where v.fecha_inicio <= @domingo and v.fecha_fin >= @lunes`;
+where v.fecha_inicio <= @domingo and v.fecha_fin >= @lunes
+  and (v.dias is null or v.dias >= 1)`;
 
 const CONSULTA_AUSENCIAS = `
 select a.id_colaborador, a.personal, a.tipo, p.Registro2 rfc, a.fecha_inicio, a.fecha_fin

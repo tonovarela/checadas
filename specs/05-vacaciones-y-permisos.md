@@ -42,7 +42,7 @@ Hallazgos verificados contra la BD y el tablero el 2026-12-03:
   - **Varios eventos el mismo día:** se muestran todos, primero vacaciones y después permisos en el orden de la consulta. Un chip largo se trunca con `…`.
   - **Tooltip (`title` + `aria-label`):** para vacaciones, `Vacaciones del 30/11 al 04/12 (5 días)`. Para permisos, `Permiso por hora con goce · 02/12`, o `del dd/MM al dd/MM` si abarca varios días.
 - **Todos los tipos de `Ausencias`:** no se filtra por tipo ni por clasificación. Las omisiones y los olvidos también se ven.
-- **Todas las vacaciones:** no se filtran las de domingo con `id_autorizo = 0` ni las fraccionarias.
+- **Todas las vacaciones:** no se filtran las de domingo con `id_autorizo = 0` ni las fraccionarias. *(Reemplazado por SPEC 08: se excluyen las vacaciones con `dias < 1`.)*
 - **Contador y filtro `VACACIONES (SEMANA)`:** una quinta tarjeta de filtro con punto ámbar, como en la maqueta.
   - Cuenta a los colaboradores del departamento seleccionado que tienen al menos un día de vacaciones en la semana.
   - No depende del día seleccionado.
@@ -168,7 +168,7 @@ Convenciones:
 - [ ] El colaborador `0620` muestra, en la fila del miércoles 02/12, el chip `Permiso por hora con goce`. Como checó ese día, el chip va en una línea debajo de sus horas.
 - [ ] Una vacación de varios días (ej. `1565`, del 30/11 al 04/12) muestra el chip de lunes a viernes, y el tooltip dice `(5 días)`.
 - [ ] Un evento que empieza en una semana anterior marca solo los días que caen en la semana consultada.
-- [ ] En la semana 48, las vacaciones fraccionarias del domingo 29/11 se ven como chips `Vacaciones` en la fila del domingo (no se filtran).
+- [ ] En la semana 48, las vacaciones fraccionarias del domingo 29/11 se ven como chips `Vacaciones` en la fila del domingo (no se filtran). *(Reemplazado por SPEC 08.)*
 - [ ] Para cualquier día y departamento, se sigue cumpliendo `COMPLETOS + SIN SALIDA + SIN REGISTRO = TODOS`. Un día de vacaciones sin checada cuenta en `SIN REGISTRO`.
 - [ ] Al seleccionar `VACACIONES (SEMANA)` se ven solo las tarjetas con al menos un chip `Vacaciones`, y el número no cambia al cambiar de día.
 - [ ] Elegir un departamento recalcula `VACACIONES (SEMANA)`.
@@ -189,7 +189,7 @@ Convenciones:
 - **Sí:** un día de vacaciones o permiso sin checada sigue en `SIN REGISTRO`, por decisión del usuario. Así se mantiene la invariante, como en la maqueta (80 = 1 + 70 + 9, con 7 de vacaciones aparte).
 - **Sí:** mostrar a quien tiene eventos y no checó en la semana, por decisión del usuario. Ajusta la regla de SPEC 04; sin esto, el contador no incluiría a quien tomó la semana completa.
 - **Sí:** mostrar todos los tipos de `Ausencias`, por decisión del usuario, incluidas las omisiones y los olvidos que justifican checadas.
-- **Sí:** mostrar todas las vacaciones, incluidas las de domingo con `id_autorizo = 0` y las fraccionarias, por decisión del usuario.
+- **Sí:** mostrar todas las vacaciones, incluidas las de domingo con `id_autorizo = 0` y las fraccionarias, por decisión del usuario. *(Reemplazado por SPEC 08: se excluyen las vacaciones con `dias < 1`.)*
 - **Sí:** cruzar por RFC con `Colaborador.id`, la clave de SPEC 02, aunque la consulta también trae `personal`. Así también se cruza con quien checó sin estar en ALTA.
 - **No:** mostrar eventos de gente en BAJA sin checadas, porque no hay nombre ni departamento en la plantilla en ALTA.
 - **Sí:** degradar con aviso si falla Buk, por decisión del usuario. **No:** mandar toda la página a error.
@@ -201,7 +201,7 @@ Convenciones:
 
 | Riesgo | Mitigación |
 | --- | --- |
-| Las vacaciones automáticas del domingo llenan de chips la fila del domingo. | Fue una decisión del usuario. Si resulta ruido, se filtra con `id_autorizo = 0` o `dias < 1` en otro spec. |
+| Las vacaciones automáticas del domingo llenan de chips la fila del domingo. | Fue una decisión del usuario. Si resulta ruido, se filtra con `id_autorizo = 0` o `dias < 1` en otro spec. Resuelto en SPEC 08 (`dias < 1`). |
 | Un rango largo (incapacidad de 96 días, vacaciones que cruzan un fin de semana) marca sábado y domingo. | Queda documentado. Distinguir días hábiles está fuera de alcance. |
 | La fecha se recorre un día por la zona horaria al convertir `date`. | Se usa `toISOString().slice(0, 10)` sobre el `Date` UTC, y un criterio lo verifica con `0279` el 04/12. |
 | Etiquetas largas o poco claras (`Actividad laborallito`, `Permiso por hora con goce canjeable`). | Truncado con `…` y texto completo en el tooltip. El catálogo queda fuera de alcance. |
