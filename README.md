@@ -55,6 +55,19 @@ docker run --rm -p 3000:3000 --env-file .env checadas:local   # http://localhost
 
 El contenedor escucha en el puerto `3000` y sirve la app en `/checadas`. `/` responde 404. Los errores de conexión a CtrlIT o SQL Server se ven con `docker compose logs -f checadas`.
 
+### Acceso solo desde macOS
+
+`proxy.ts` responde `403` (texto plano, "Acceso permitido solo desde equipos macOS.") a toda petición a `/checadas` que no venga de un navegador en macOS. Para decidirlo usa el `User-Agent` con `Macintosh` y, si el navegador lo manda, el Client Hint `Sec-CH-UA-Platform` con `"macOS"`. Los estáticos (`_next/static`, `favicon.ico`) quedan fuera.
+
+- **Es un filtro de uso normal, no un control de seguridad:** cualquiera puede cambiar su `User-Agent`. Además, Safari en iPad se identifica como Mac y también entra.
+- **Interruptor:** `VALIDAR_MACOS=false` en el `.env` la desactiva sin reconstruir la imagen (luego `docker compose up -d`). Sin definir, está activa.
+- **Rechazos:** cada uno deja una línea `[acceso] Rechazado (no macOS)` en `docker compose logs`, con la ruta y el `User-Agent`.
+- **Pruebas con `curl`:** el `User-Agent` de `curl` se rechaza. Manda uno de Mac:
+
+  ```bash
+  curl -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" http://localhost:3000/checadas
+  ```
+
 ### Requisitos para el proxy
 
 El proxy que publica `https://<dominio>/checadas` debe:
@@ -63,6 +76,7 @@ El proxy que publica `https://<dominio>/checadas` debe:
 - **Desactivar el *buffering* de la respuesta** (en nginx, `proxy_buffering off;`). La página llega en streaming: primero el esqueleto de carga y después los datos.
 - **Aceptar respuestas en streaming (*chunked*)** sin esperar a que terminen.
 - **Conservar el header `Host`, o enviar `X-Forwarded-Host` y `X-Forwarded-Proto`.** El botón "Actualizar" es una Server Action y Next rechaza la petición si el origen no coincide con el host.
+- **Reenviar `User-Agent` y `Sec-CH-UA-Platform` sin modificarlos.** La app solo acepta navegadores en macOS (ver "Acceso solo desde macOS"). Si el proxy cambia o quita esos headers, rechaza a todos con `403`.
 
 ## Learn More
 
